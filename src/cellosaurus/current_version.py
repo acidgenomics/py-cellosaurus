@@ -39,7 +39,7 @@ def current_cellosaurus_version(*, timeout: float = 30.0) -> str:
             msg = "Failed to parse Cellosaurus release-info API response as JSON."
             raise RuntimeError(msg) from exc
     value: object = payload
-    for key in ("Cellosaurus", "header", "release", "vesrion"):
+    for key in ("Cellosaurus", "header", "release", "version"):
         if not isinstance(value, dict):
             value = None
             break

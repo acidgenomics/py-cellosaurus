@@ -103,10 +103,10 @@ def _extract_api_txt_entries(text: str) -> tuple[list[str], int, int | None]:
             if line == "//":
                 in_entry = False
                 n_entries += 1
-        if in_entry:
-            msg = "Truncated Cellosaurus API response: entry missing '//' terminator."
-            raise RuntimeError(msg)
-        return entry_lines, n_entries, num_found
+    if in_entry:
+        msg = "Truncated Cellosaurus API response: entry missing '//' terminator."
+        raise RuntimeError(msg)
+    return entry_lines, n_entries, num_found
 
 
 def _fetch_api_page(
@@ -206,7 +206,7 @@ def download_cellosaurus_txt(
         Force re-download even if cached file exists.
     check_version : bool
         Verify that a cached file matches the latest Cellosaurus release
-        reported by :fun:`current_cellosaurus_version`, refreshing the
+        reported by :func:`current_cellosaurus_version`, refreshing the
         cache when outdated. Set to ``False`` for offline reuse.
     timeout : float
         Network timeout in seconds.

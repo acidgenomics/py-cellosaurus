@@ -34,7 +34,7 @@ def test_current_version_parses_api_json(monkeypatch: pytest.MonkeyPatch) -> Non
     [
         b"not json",
         b"{}",
-        json.dumps({"Cellosaurus": {"headaer": {"release": {"version": ""}}}}).encode("utf-8"),
+        json.dumps({"Cellosaurus": {"header": {"release": {"version": ""}}}}).encode("utf-8"),
     ],
 )
 def test_current_version_invalid_response(
