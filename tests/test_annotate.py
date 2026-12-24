@@ -88,6 +88,16 @@ def test_format_secondary_accession_list_input() -> None:
     ]
 
 
+def test_format_secondary_accession_joined_list_item() -> None:
+    """_process_entry stores the whole AS line as one item; split it."""
+    df = _make_df(secondary_accession=[["CVCL_A001; CVCL_A002"]])
+    result = format_secondary_accession(df)
+    assert result.loc["CVCL_0001", "secondary_accession"] == [
+        "CVCL_A001",
+        "CVCL_A002",
+    ]
+
+
 def test_format_synonyms() -> None:
     """Test formatting of synonyms column."""
     df = _make_df(synonyms=["Syn1; Syn2; Syn3"])
@@ -100,6 +110,22 @@ def test_format_synonyms_list_input() -> None:
     df = _make_df(synonyms=[["Syn1", "Syn2", "Syn3"]])
     result = format_synonyms(df)
     assert result.loc["CVCL_0001", "synonyms"] == ["Syn1", "Syn2", "Syn3"]
+
+
+def test_format_synonyms_joined_list_item() -> None:
+    """_process_entry stores the whole SY line as one item; split it."""
+    df = _make_df(synonyms=[["HEK-293T; HEK293T; 293T"]])
+    result = format_synonyms(df)
+    assert result.loc["CVCL_0001", "synonyms"] == ["HEK-293T", "HEK 293T", "293T"]
+
+
+def test_format_synonyms_preserves_embedded_semicolons() -> None:
+    """Only a semicolon followed by a space separates names."""
+    inputs = ["HER;911; HER911;", ["HER;911; HER911"], ["HER;911", "HER911"]]
+    formatted = format_synonyms(pd.DataFrame({"synonyms": inputs}))
+    expected = [["HER;911", "HER911"]] * 3
+    assert formatted["synonyms"].tolist() == expected
+    assert format_synonyms(formatted)["synonyms"].tolist() == expected
 
 
 def test_add_bto_id() -> None:

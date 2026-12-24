@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from cellosaurus._annotation import annotate
 
+from cellosaurus import Cellosaurus
 from cellosaurus._parse import (
     _extract_version,
     _process_entry,
@@ -118,3 +120,44 @@ def test_parse_cellosaurus_txt(tmp_path: Path) -> None:
     assert "CVCL_0002" in df.index
     assert df.loc["CVCL_0001", "cell_line_name"] == "Alpha"
     assert df.attrs["data_version"] == "99.0"
+
+
+def test_parse_then_format_splits_synonyms(tmp_path: Path) -> None:
+    """Map whole synonyms and secondary accessions, never partial names."""
+    content = textwrap.dedent("""\
+        _____
+         Cellosaurus
+         Version: 99.0
+        _____
+        ID   Alpha
+        AC   CVCL_0001
+        AS   CVCL_A001; CVCL_A002
+        SY   AlphaSyn; Alpha-1; Alpha 1
+        CA   Cancer cell line
+        DT   Create: 01-01-20; Last updated: 01-01-23; Version: 5
+        OX   NCBI_TaxID=9606; ! Homo sapiens
+        //
+        ID   1390G3 AGVT (XX)
+        AC   CVCL_YE15
+        SY   1390G3 AGVT(TFAP2C-EGFP;DDX4/hVH-DDX4)
+        CA   Induced pluripotent stem cell
+        DT   Created: 01-01-20; Last updated: 01-01-23; Version: 5
+        OX   NCBI_TaxID=9606; ! Homo sapiens
+        //
+    """)
+    txt_file = tmp_path / "cellosaurus.txt"
+    txt_file.write_text(content)
+    df = annotate(parse_cellosaurus_txt(txt_file))
+    assert df.loc["CVCL_0001", "synonyms"] == ["AlphaSyn", "Alpha-1", "Alpha 1"]
+    assert df.loc["CVCL_0001", "secondary_accession"] == ["CVCL_A001", "CVCL_A002"]
+    synonym = "1390G3 AGVT(TFAP2C-EGFP;DDX4/hVH-DDX4)"
+    expected = {
+        "Alpha": "CVCL_0001",
+        "AlphaSyn": "CVCL_0001",
+        "CVCL_A002": "CVCL_0001",
+        "1390G3 AGVT (XX)": "CVCL_YE15",
+        synonym: "CVCL_YE15",
+        "DDX/hVH-DDX4)": None,
+    }
+    assert Cellosaurus.from_dataframe(df).map_cells(list(expected)) == expected
+    assert df.loc["CVCL_YE15", "synonyms"] == [synonym]
