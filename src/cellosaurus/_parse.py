@@ -80,7 +80,7 @@ def _extract_api_txt_entries(text: str) -> tuple[list[str], int, int | None]:
 
     The API ``format=txt`` search response includes leading ``##`` metadata
     lines and appends ``RX ... //`` publication blocks after the cell-line
-    records. Only ``ID ... //`` cell-line blocks are retained.
+    records. Only ``ID   ... //`` cell-line blocks are retained.
     """
     entry_lines: list[str] = []
     n_entries = 0

@@ -171,10 +171,10 @@ def test_parse_then_format_splits_synonyms(tmp_path: Path) -> None:
 
 def _header(ver: str) -> str:
     return textwrap.dedent(f"""\
-        -----
+        _____
          Cellosaurus
          Version: {ver}
-        -----
+        _____
     """)
 
 
