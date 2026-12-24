@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from cellosaurus._annotation import annotate
 
 from cellosaurus import Cellosaurus
+from cellosaurus._annotate import annotate
 from cellosaurus._parse import (
     _extract_version,
     _process_entry,
