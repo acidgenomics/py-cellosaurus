@@ -122,6 +122,30 @@ def format_hierarchy(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _split_semicolon_values(val: str | list[str] | None) -> list[str]:
+    """Split ``"; "``-delimited Cellosaurus values into a flat list.
+
+    ``_process_entry`` stores each ``AS`` and ``SY`` line as one list item, so
+    every item can still hold several ``"; "``-delimited values. A semicolon
+    without a following space can be part of a synonym such as ``HER;911``.
+
+    Parameters
+    ----------
+    val : str | list[str] | None
+        A delimited string, a list of delimited strings, or a missing value.
+
+    Returns
+    -------
+    list[str]
+        Stripped, non-empty values in their original order.
+    """
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return []
+    items = val if isinstance(val, list) else [val]
+    parts = (part.strip for item in items if item for part in item.rstrip().rstrip(";").split("; "))
+    return [part for part in parts if part]
+
+
 def format_secondary_accession(df: pd.DataFrame) -> pd.DataFrame:
     """Split secondary accession into a list.
 
@@ -135,15 +159,7 @@ def format_secondary_accession(df: pd.DataFrame) -> pd.DataFrame:
     pd.DataFrame
         DataFrame with ``secondary_accession`` as list of strings.
     """
-
-    def _parse(val: str | list[str] | None) -> list[str]:
-        if val is None or (isinstance(val, float) and pd.isna(val)):
-            return []
-        if isinstance(val, list):
-            return [s.strip() for s in val if s]
-        return [s.strip() for s in val.split("; ")]
-
-    df["secondary_accession"] = df["secondary_accession"].apply(_parse)
+    df["secondary_accession"] = df["secondary_accession"].apply(_split_semicolon_values)
     return df
 
 
@@ -160,15 +176,7 @@ def format_synonyms(df: pd.DataFrame) -> pd.DataFrame:
     pd.DataFrame
         DataFrame with ``synonyms`` as list of strings.
     """
-
-    def _parse(val: str | list[str] | None) -> list[str]:
-        if val is None or (isinstance(val, float) and pd.isna(val)):
-            return []
-        if isinstance(val, list):
-            return [s.strip() for s in val if s]
-        return [s.strip() for s in val.split("; ")]
-
-    df["synonyms"] = df["synonyms"].apply(_parse)
+    df["synonyms"] = df["synonyms"].apply(_split_semicolon_values)
     return df
 
 
