@@ -1,6 +1,8 @@
 """Tests for cellosaurus._globals."""
 
 from cellosaurus._globals import (
+    CELLOSAURUS_API_SEARCH_URL,
+    CELLOSAURUS_RELEASE_INFO_URL,
     CELLOSAURUS_TXT_URL,
     COLUMN_RENAME_MAP,
     EXPORT_DROP_COLS,
@@ -14,6 +16,17 @@ def test_cellosaurus_txt_url() -> None:
     """Test Cellosaurus TXT URL format."""
     assert CELLOSAURUS_TXT_URL.startswith("https://")
     assert CELLOSAURUS_TXT_URL.endswith(".txt")
+
+
+def test_cellosaurus_release_info_url() -> None:
+    """Test Cellosaurus release-info API URL format."""
+    assert CELLOSAURUS_RELEASE_INFO_URL.startswith("https://api.cellosaurus.org/")
+    assert "format=json" in CELLOSAURUS_RELEASE_INFO_URL
+
+
+def test_cellosaurus_api_search_url() -> None:
+    """Test Cellosaurus search API URL format."""
+    assert CELLOSAURUS_API_SEARCH_URL == "https://api.cellosaurus.org/search/cell-line"
 
 
 def test_column_rename_map_keys() -> None:

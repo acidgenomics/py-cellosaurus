@@ -1,6 +1,10 @@
 """Tests for cellosaurus._parse."""
 
+import io
 import textwrap
+import urllib.error
+import urllib.request
+from importlib.metadata import version as dist_version
 from pathlib import Path
 
 import pandas as pd
@@ -10,8 +14,10 @@ from cellosaurus import Cellosaurus
 from cellosaurus._annotate import annotate
 from cellosaurus._parse import (
     _extract_version,
+    _get_package_version,
     _process_entry,
     _split_nested,
+    download_cellosaurus_txt,
     parse_cellosaurus_txt,
 )
 
@@ -161,3 +167,148 @@ def test_parse_then_format_splits_synonyms(tmp_path: Path) -> None:
     }
     assert Cellosaurus.from_dataframe(df).map_cells(list(expected)) == expected
     assert df.loc["CVCL_YE15", "synonyms"] == [synonym]
+
+
+def _header(ver: str) -> str:
+    return textwrap.dedent(f"""\
+        -----
+         Cellosaurus
+         Version: {ver}
+        -----
+    """)
+
+
+def test_download_reuses_current_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reuse cached file without downloading when its version is current."""
+    cached = tmp_path / "cellosaurus.txt"
+    cached.write_text(_header("57.0"), encoding="utf-8")
+
+    monkeypatch.setattr(
+        "cellosaurus._parse.current_cellosaurus_version",
+        lambda **_kw: "57.0",
+    )
+
+    def fail_urlopen(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("urlopen should not be called for current cache")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_urlopen)
+    assert download_cellosaurus_txt(tmp_path) == cached
+
+
+def test_download_refreshes_stale_cache_via_api(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Re-download atomically via the REST API when cached version is outdated."""
+    cached = tmp_path / "cellosaurus.txt"
+    cached.write_text(_header("56.0"), encoding="utf-8")
+
+    monkeypatch.setattr(
+        "cellosaurus._parse.current_cellosaurus_version",
+        lambda **_kw: "57.0",
+    )
+    api_page = textwrap.dedent("""\
+        ##   response.numFound: 1
+
+        ID   Alpha
+        AC   CVCL_0001
+        SY   AlphaSyn; Alpha-1
+        CA   Cancer cell line
+        DT   Created: 01-01-20; Last updated: 01-01-23; Version: 5
+        OX   NCBI_TaxID=9606; ! Homo sapiens
+        //
+        RX   PubMed=12345;
+        //
+    """)
+    seen_urls: list[str] = []
+
+    def fake_urlopen(url: str, **_kw: object) -> io.BytesIO:
+        seen_urls.append(url)
+        return io.BytesIO(api_page.encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    dest = download_cellosaurus_txt(tmp_path)
+    df = parse_cellosaurus_txt(dest)
+    assert dest == cached
+    assert len(seen_urls) == 1
+    assert seen_urls[0].startswith("https://api.cellosaurus.org/search/cell-line")
+    assert df.attrs["data_version"] == "57.0"
+    assert list(df.index) == ["CVCL_0001"]
+    assert df.loc["CVCL_0001", "cell_line_name"] == "Alpha"
+    assert list(tmp_path.iterdir()) == [cached]
+
+
+def test_download_falls_back_to_ftp_when_api_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fall back to ftp.expasy.org mirror when the REST API fails."""
+    cached = tmp_path / "cellosaurus.txt"
+    cached.write_text(_header("56.0"), encoding="utf-8")
+
+    monkeypatch.setattr(
+        "cellosaurus._parse.current_cellosaurus_version",
+        lambda **_kw: "57.0",
+    )
+    monkeypatch.setattr("cellosaurus._parse.time.sleep", lambda _s: None)
+
+    def fake_urlopen(url: str, **_kw: object) -> io.BytesIO:
+        if "api.cellosaurus.org" in url:
+            raise urllib.error.URLError("api unavailable")
+        return io.BytesIO(_header("57.0").encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    dest = download_cellosaurus_txt(tmp_path)
+    assert dest == cached
+    assert "Version: 57.0" in cached.read_text(encoding="utf-8")
+    assert list(tmp_path.iterdir()) == [cached]
+
+
+def test_download_failure_preserves_cache_and_cleans_temp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail loudly when both API and FTP fail without corrupting cache or leaving temp files."""
+    cached = tmp_path / "cellosaurus.txt"
+    original = _header("56.0")
+    cached.write_text(original, encoding="utf-8")
+
+    monkeypatch.setattr(
+        "cellosaurus._parse.current_cellosaurus_version",
+        lambda **_kw: "57.0",
+    )
+    monkeypatch.setattr("cellosaurus._parse.time.sleep", lambda _s: None)
+
+    def fail_urlopen(_url: str, **_kw: object) -> object:
+        raise urllib.error.URLError("timed out")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_urlopen)
+    with pytest.raises(urllib.error.URLError):
+        download_cellosaurus_txt(tmp_path)
+    assert cached.read_text(encoding="utf-8") == original
+    assert list(tmp_path.iterdir()) == [cached]
+
+
+def test_download_check_version_false_allows_offline_cache(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Skip version API lookup when check_version=False."""
+    cached = tmp_path / "cellosaurus.txt"
+    cached.write_text(_header("56.0"), encoding="utf-8")
+
+    def fail_version(**_kw: object) -> str:
+        raise AssertionError("version check should be skipped")
+
+    monkeypatch.setattr("cellosaurus._parse.current_cellosaurus_version", fail_version)
+    assert download_cellosaurus_txt(tmp_path, check_version=False) == cached
+
+
+def test_get_package_version_matches_distribution() -> None:
+    """Look up the installed acidgenomics-cellosaurus distribution version."""
+    assert _get_package_version() == dist_version("acidgenomics-cellosaurus")
