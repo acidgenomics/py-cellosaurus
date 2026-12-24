@@ -3,9 +3,9 @@
 Cellosaurus identifier mapping toolkit.
 
 The package wraps the [Cellosaurus](https://www.cellosaurus.org/) cell-line
-database (downloaded and cached from ExPASy) in a single `Cellosaurus` class, and
-provides `standardize_cells` and `current_cellosaurus_version` as standalone
-helpers.
+database (downloaded and cached via the Cellosaurus REST API, with ExPASy FTP
+mirror fallback) in a single `Cellosaurus` class, and provides
+`standardize_cells` and `current_cellosaurus_version` as standalone helpers.
 
 ## Installation
 
@@ -45,10 +45,11 @@ python -c 'import cellosaurus'
 >>> cello = Cellosaurus(cache_dir="~/.cache/cellosaurus")  # doctest: +SKIP
 ```
 
-The TXT database file is downloaded once and cached under `cache_dir`; pass
-`update=True` to force a re-download. `cello.shape`, `cello.columns`, and
-`cello.accessions` inspect the resulting `pandas.DataFrame`, and `cello["column"]`
-subscripts it directly.
+The TXT database file is downloaded once and cached under `cache_dir`; by default
+the cached release is checked against `current_cellosaurus_version` and refreshed
+when outdated. Pass `update=True` to force a re-download or `check_version=False`
+for offline reuse. `cello.shape`, `cello.columns`, and `cello.accessions` inspect
+the resulting `pandas.DataFrame`, and `cello["column"]` subscripts it directly.
 
 ## Filtering
 

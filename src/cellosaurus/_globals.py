@@ -7,7 +7,9 @@ import importlib.resources
 
 CELLOSAURUS_TXT_URL = "https://ftp.expasy.org/databases/cellosaurus/cellosaurus.txt"
 
-CELLOSAURUS_RELNOTES_URL = "https://ftp.expasy.org/databases/cellosaurus/cellosaurus_relnotes.txt"
+CELLOSAURUS_RELEASE_INFO_URL = "https://api.cellosaurus.org/release-info?format=json"
+
+CELLOSAURUS_API_SEARCH_URL = "https://api.cellosaurus.org/search/cell-line"
 
 MINIMAL_COLS = [
     "accession",

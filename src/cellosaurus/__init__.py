@@ -3,8 +3,8 @@
 Notes
 -----
 - https://www.cellosaurus.org/
+- https://api.cellosaurus.org/
 - https://ftp.expasy.org/databases/cellosaurus/
-- https://github.com/calipho-sib/cellosaurus/
 """
 
 from cellosaurus.cellosaurus import Cellosaurus

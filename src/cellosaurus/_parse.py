@@ -6,8 +6,8 @@ flat-file database from ExPASy into a structured DataFrame.
 Notes
 -----
 - https://www.cellosaurus.org/
+- https://api.cellosaurus.org/
 - https://ftp.expasy.org/databases/cellosaurus/
-- https://github.com/calipho-sib/cellosaurus/
 
 Line codes in cellosaurus.txt:
 
@@ -37,25 +37,165 @@ DT         Date (entry history)         Once
 
 from __future__ import annotations
 
+import http.client
+import os
 import re
+import shutil
+import tempfile
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import IO
 
 import pandas as pd
 
 from cellosaurus._globals import (
+    CELLOSAURUS_API_SEARCH_URL,
     CELLOSAURUS_TXT_URL,
     COLUMN_RENAME_MAP,
     NESTED_KEYS,
 )
+from cellosaurus.current_version import current_cellosaurus_version
+
+_API_TXT_FIELDS = "id,acas,sy,dr,rx,ww,cc,str,di,ox,hi,oi,sx,ag,ca,dt"
+_API_PAGE_SIZE = 5000
+_API_MAX_RETRIES = 3
+_NUM_FOUND_RE = re.compile(r"^##\s+response\.numFound:\s*(\d+)\s*$")
+
+
+def _extract_version_from_file(path: Path) -> str | None:
+    """Read the Cellosaurus release version from a cached TXT header."""
+    with path.open(encoding="utf-8") as fh:
+        header_lines = [line for _, line in zip(range(20), fh, strict=False)]
+    try:
+        return _extract_version(header_lines)
+    except RuntimeError:
+        return None
+
+
+def _extract_api_txt_entries(text: str) -> tuple[list[str], int, int | None]:
+    """Extract cell-line TXT blocks from a Cellosaurus API search page.
+
+    The API ``format=txt`` search response includes leading ``##`` metadata
+    lines and appends ``RX ... //`` publication blocks after the cell-line
+    records. Only ``ID ... //`` cell-line blocks are retained.
+    """
+    entry_lines: list[str] = []
+    n_entries = 0
+    num_found: int | None = None
+    in_entry = False
+    for line in text.splitlines():
+        if num_found is None and line.startswith("##"):
+            m = _NUM_FOUND_RE.match(line)
+            if m:
+                num_found = int(m.group(1))
+            continue
+        if line.startswith("ID   "):
+            if in_entry:
+                msg = "Malformed Cellosaurus API response: nested ID line without '//'."
+                raise RuntimeError(msg)
+            in_entry = True
+            entry_lines.append(line)
+        elif in_entry:
+            entry_lines.append(line)
+            if line == "//":
+                in_entry = False
+                n_entries += 1
+        if in_entry:
+            msg = "Truncated Cellosaurus API response: entry missing '//' terminator."
+            raise RuntimeError(msg)
+        return entry_lines, n_entries, num_found
+
+
+def _fetch_api_page(
+    start: int,
+    *,
+    page_size: int = _API_PAGE_SIZE,
+    timeout: float = 30.0,
+) -> str:
+    """Fetch a single paginated ``format=txt`` search page with retries."""
+    params = urllib.parse.urlencode(
+        {
+            "q": "*",
+            "format": "txt",
+            "fields": _API_TXT_FIELDS,
+            "start": start,
+            "rows": page_size,
+            "sort": "ac asc",
+        }
+    )
+    url = f"{CELLOSAURUS_API_SEARCH_URL}?{params}"
+    last_exc: Exception | None = None
+    for attempt in range(1, _API_MAX_RETRIES + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                return response.read().decode("utf-8")
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt < _API_MAX_RETRIES:
+                time.sleep(float(attempt))
+    msg = f"Failed to fetch Cellosaurus API page at start={start}: {last_exc}"
+    raise RuntimeError(msg) from last_exc
+
+
+def _download_txt_via_api(
+    out_fh: IO[bytes],
+    *,
+    release_version: str | None = None,
+    page_size: int = _API_PAGE_SIZE,
+    timeout: float = 30.0,
+) -> None:
+    """Download the full Cellosaurus database in TXT format via the REST API."""
+    ver = release_version or current_cellosaurus_version(timeout=timeout)
+    header = (
+        "----------------------------------------------------------------------------\n"
+        "        CALIPHO group at the SIB - Swiss Institute of Bioinformatics\n"
+        "        Geneva, Switzerland\n"
+        "----------------------------------------------------------------------------\n\n"
+        " Description: Cellosaurus: a knowledge resource on cell lines\n"
+        f" Version: {ver}\n\n"
+        "----------------------------------------------------------------------------\n"
+    )
+    out_fh.write(header.encode("utf-8"))
+    start = 0
+    total = 0
+    expected_total: int | None = None
+    while True:
+        page_text = _fetch_api_page(start, page_size=page_size, timeout=timeout)
+        entry_lines, n_entries, num_found = _extract_api_txt_entries(page_text)
+        if expected_total is None and num_found is not None:
+            expected_total = num_found
+        if n_entries == 0:
+            break
+        out_fh.write(("\n".join(entry_lines) + "\n").encode("utf-8"))
+        total += n_entries
+        start += n_entries
+        if expected_total is not None and total >= expected_total:
+            break
+        if n_entries < page_size:
+            break
+    if total == 0 or (expected_total is not None and total != expected_total):
+        msg = (
+            f"Incomplete Cellosaurus API download: retrieved {total} entries "
+            f"(expected {expected_total})."
+        )
+        raise RuntimeError(msg)
 
 
 def download_cellosaurus_txt(
     cache_dir: str | Path | None = None,
     *,
     update: bool = False,
+    check_version: bool = True,
+    timeout: float = 30.0,
 ) -> Path:
     """Download the Cellosaurus TXT file, with optional caching.
+
+    Uses the Cellosaurus REST API (``api.cellosaurus.org``) as the primary
+    source and falls back to the flat-file mirror at ``ftp.expasy.org`` if
+    the API is unavailable.
 
     Parameters
     ----------
@@ -64,24 +204,66 @@ def download_cellosaurus_txt(
         to a temporary location each time.
     update : bool
         Force re-download even if cached file exists.
+    check_version : bool
+        Verify that a cached file matches the latest Cellosaurus release
+        reported by :fun:`current_cellosaurus_version`, refreshing the
+        cache when outdated. Set to ``False`` for offline reuse.
+    timeout : float
+        Network timeout in seconds.
 
     Returns
     -------
     Path
         Path to the downloaded file.
     """
+    latest_version: str | None = None
     if cache_dir is not None:
         cache_dir = Path(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
         dest = cache_dir / "cellosaurus.txt"
         if dest.exists() and not update:
-            return dest
+            if not check_version:
+                return dest
+            cached_version = _extract_version_from_file(dest)
+            latest_version = current_cellosaurus_version(timeout=timeout)
+            if cached_version == latest_version:
+                return dest
+            print(
+                f"Cached Cellosaurus release {cached_version or 'unknown'} is outdated "
+                f"(current: {latest_version}); updating..."
+            )
     else:
-        import tempfile
-
         dest = Path(tempfile.mkdtemp()) / "cellosaurus.txt"
-    print(f"Downloading Cellosaurus TXT from {CELLOSAURUS_TXT_URL}...")
-    urllib.request.urlretrieve(CELLOSAURUS_TXT_URL, dest)
+    print(f"Downloading Cellosaurus TXT from {CELLOSAURUS_API_SEARCH_URL}...")
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=".cellosaurus-", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out_fh:
+            try:
+                _download_txt_via_api(
+                    out_fh,
+                    release_version=latest_version,
+                    timeout=timeout,
+                )
+            except (
+                RuntimeError,
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                OSError,
+            ) as exc:
+                print(
+                    f"Download from {CELLOSAURUS_API_SEARCH_URL} failed ({exc}); "
+                    f"falling back to {CELLOSAURUS_TXT_URL}..."
+                )
+                out_fh.seek(0)
+                out_fh.truncate()
+                with urllib.request.urlopen(CELLOSAURUS_TXT_URL, timeout=timeout) as response:
+                    shutil.copyfileobj(response, out_fh)
+        os.replace(tmp_path, dest)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return dest
 
 
@@ -256,6 +438,6 @@ def _get_package_version() -> str:
     from importlib.metadata import PackageNotFoundError, version
 
     try:
-        return version("cellosaurus")
+        return version("acidgenomics-cellosaurus")
     except PackageNotFoundError:
         return "unknown"

@@ -39,6 +39,9 @@ class Cellosaurus:
         Defaults to ``~/.cache/cellosaurus``.
     update : bool
         Force re-download of the database file.
+    check_version : bool
+        Check that a cached database file matches the latest Cellosaurus
+        release before reusing it. Set to ``False`` for offline reuse.
     ncit2oncotree_path : str or Path or None
         Path to a CSV mapping NCIt identifiers to OncoTree codes.
         If ``None``, OncoTree annotations are skipped.
@@ -57,12 +60,17 @@ class Cellosaurus:
         cache_dir: str | Path | None = None,
         *,
         update: bool = False,
+        check_version: bool = True,
         ncit2oncotree_path: str | Path | None = None,
         oncotree_path: str | Path | None = None,
     ) -> None:
         if cache_dir is None:
             cache_dir = Path.home() / ".cache" / "cellosaurus"
-        txt_path = download_cellosaurus_txt(cache_dir, update=update)
+        txt_path = download_cellosaurus_txt(
+            cache_dir,
+            update=update,
+            check_version=check_version,
+        )
         df = parse_cellosaurus_txt(txt_path)
         ncit2oncotree: pd.DataFrame | None = None
         oncotree_df: pd.DataFrame | None = None
