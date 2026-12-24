@@ -114,7 +114,7 @@ def test_format_synonyms_list_input() -> None:
 
 def test_format_synonyms_joined_list_item() -> None:
     """_process_entry stores the whole SY line as one item; split it."""
-    df = _make_df(synonyms=[["HEK-293T; HEK293T; 293T"]])
+    df = _make_df(synonyms=[["HEK-293T; HEK 293T; 293T"]])
     result = format_synonyms(df)
     assert result.loc["CVCL_0001", "synonyms"] == ["HEK-293T", "HEK 293T", "293T"]
 

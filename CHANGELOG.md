@@ -6,7 +6,7 @@
 
 - Split `synonyms` and `secondary_accession` into separate values again. Since
   0.2.0 each came back as a one-item list holding the whole `"; "`-delimited
-  `SY` or `AS` line (for example: `["H358", "H-358", NCIH358"]`), so a lookup by
+  `SY` or `AS` line (for example: `["H358; H-358; NCIH358"]`), so a lookup by
   a single synonym could fail. Split each item only at a semicolon followed by
   a space so names such as `HER;911` stay intact. Contrary to the 0.2.0 note,
   the parser, not Cellosaurus, stores each line as one list item.
