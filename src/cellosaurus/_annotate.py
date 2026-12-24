@@ -142,7 +142,9 @@ def _split_semicolon_values(val: str | list[str] | None) -> list[str]:
     if val is None or (isinstance(val, float) and pd.isna(val)):
         return []
     items = val if isinstance(val, list) else [val]
-    parts = (part.strip for item in items if item for part in item.rstrip().rstrip(";").split("; "))
+    parts = (
+        part.strip() for item in items if item for part in item.rstrip().rstrip(";").split("; ")
+    )
     return [part for part in parts if part]
 
 

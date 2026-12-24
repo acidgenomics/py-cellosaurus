@@ -134,7 +134,7 @@ def test_parse_then_format_splits_synonyms(tmp_path: Path) -> None:
         AS   CVCL_A001; CVCL_A002
         SY   AlphaSyn; Alpha-1; Alpha 1
         CA   Cancer cell line
-        DT   Create: 01-01-20; Last updated: 01-01-23; Version: 5
+        DT   Created: 01-01-20; Last updated: 01-01-23; Version: 5
         OX   NCBI_TaxID=9606; ! Homo sapiens
         //
         ID   1390G3 AGVT (XX)
@@ -157,7 +157,7 @@ def test_parse_then_format_splits_synonyms(tmp_path: Path) -> None:
         "CVCL_A002": "CVCL_0001",
         "1390G3 AGVT (XX)": "CVCL_YE15",
         synonym: "CVCL_YE15",
-        "DDX/hVH-DDX4)": None,
+        "DDX4/hVH-DDX4)": None,
     }
     assert Cellosaurus.from_dataframe(df).map_cells(list(expected)) == expected
     assert df.loc["CVCL_YE15", "synonyms"] == [synonym]
